@@ -34,6 +34,12 @@ sed -i -E "s@^const DEFAULT_REPO = '[^']*';\$@const DEFAULT_REPO = '$release_rep
 grep -Fq "option repo '$release_repo'" package/utils/fwupdate/files/fwupdate.config
 grep -Fxq "const DEFAULT_REPO = '$release_repo';" package/utils/fwupdate/files/fwupdate.uc
 
+# The default-settings scripts use the UCI configuration installed by luci-base.
+default_settings=package/emortal/default-settings/Makefile
+if [[ -f $default_settings ]]; then
+    sed -i 's/^  DEPENDS:=+luci$/  DEPENDS:=+luci-base/' "$default_settings"
+fi
+
 agent_config=package/fxfall/zmesh/zmesh/files/zmesh.config
 sed -i -E "s@^([[:space:]]*option role )'controller'\$@\\1'agent'@; s@^([[:space:]]*option fttr_auto_enroll )'1'\$@\\1'0'@" "$agent_config"
 grep -Eq "^[[:space:]]*option role 'agent'$" "$agent_config"
