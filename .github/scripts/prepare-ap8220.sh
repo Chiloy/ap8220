@@ -63,12 +63,13 @@ case "\$(uci -q get fwupdate.main.repo || true)" in
 esac
 UCI
 
-cp "$config" .config
 if [[ ${AP8220_OFFLINE_FEEDS:-0} != 1 ]]; then
     ./scripts/feeds update -a
 fi
 # Select the feed packages used by this profile and let feeds resolve dependencies.
 ./scripts/feeds install luci-mod-admin-full luci-app-firewall luci-proto-ppp curl lm-sensors
+# The feed update refreshes an existing .config before feed packages are installed.
+cp "$config" .config
 make defconfig
 
 while IFS= read -r setting; do
