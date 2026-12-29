@@ -23,6 +23,10 @@ mkdir -p "$packages/utils/luci-theme-carbon"
 tar --exclude=.git -C "$carbon" -cf - . | tar -C "$packages/utils/luci-theme-carbon" -xf -
 
 cd "$source_tree"
+board_dts=target/linux/qualcommax/dts/ipq8071-ap8220.dts
+grep -Fq 'qcom,smem-flash-id = <1>;' "$board_dts"
+grep -Fxq 'CONFIG_MTD_QCOMSMEM_PARTS=y' target/linux/qualcommax/config-6.18
+test -f target/linux/generic/pending-6.18/403-mtd-parsers-qcomsmem-support-multiple-flash-devices.patch
 for package in "${zwrt_packages[@]}" utils/luci-theme-carbon; do
     rm -rf "package/$package"
     mkdir -p "package/${package%/*}"
@@ -34,12 +38,6 @@ sed -i -E "s@^const DEFAULT_REPO = '[^']*';\$@const DEFAULT_REPO = '$release_rep
 grep -Fq "option repo '$release_repo'" package/utils/fwupdate/files/fwupdate.config
 grep -Fxq "const DEFAULT_REPO = '$release_repo';" package/utils/fwupdate/files/fwupdate.uc
 
-# The default-settings scripts use the UCI configuration installed by luci-base.
-default_settings=package/emortal/default-settings/Makefile
-if [[ -f $default_settings ]]; then
-    sed -i 's/^  DEPENDS:=+luci$/  DEPENDS:=+luci-base/' "$default_settings"
-fi
-
 agent_config=package/fxfall/zmesh/zmesh/files/zmesh.config
 sed -i -E "s@^([[:space:]]*option role )'controller'\$@\\1'agent'@; s@^([[:space:]]*option fttr_auto_enroll )'1'\$@\\1'0'@" "$agent_config"
 grep -Eq "^[[:space:]]*option role 'agent'$" "$agent_config"
@@ -47,6 +45,11 @@ grep -Eq "^[[:space:]]*option role 'agent'$" "$agent_config"
 # The board uses the generic OpenWrt backend. ZTE FTTR adoption is opt-in.
 sed -i "/^[[:space:]]*option fttr_auto_enroll /a\\\toption auto_adopt_fttr '0'" "$agent_config"
 grep -Eq "^[[:space:]]*option auto_adopt_fttr '0'$" "$agent_config"
+
+# NSS 12.5 rejects 802.11s interfaces. Keep offload using the upstream 11.4 line.
+nss_config=package/qca-nss/nss-wifi-drv/files/nss-wifi.config
+sed -i "s/option firmware '12.5'/option firmware '11.4'/" "$nss_config"
+grep -Fq "option firmware '11.4'" "$nss_config"
 
 install -Dm755 /dev/stdin files/etc/uci-defaults/zz-ap8220-carbon <<'UCI'
 #!/bin/sh
@@ -69,11 +72,17 @@ case "\$(uci -q get fwupdate.main.repo || true)" in
 esac
 UCI
 
+# Follow the upstream GENERAL profile's feed selection for Qualcomm builds.
+awk '$2 !~ /^(video|pon_drivers|pon_userspace)$/' feeds.conf.default > feeds.conf
 if [[ ${AP8220_OFFLINE_FEEDS:-0} != 1 ]]; then
     ./scripts/feeds update -a
 fi
-# Select the feed packages used by this profile and let feeds resolve dependencies.
-./scripts/feeds install luci-mod-admin-full luci-app-firewall luci-proto-ppp curl lm-sensors
+# Keep the upstream LuCI collection and replace its theme dependency.
+luci_light=feeds/luci/collections/luci-light/Makefile
+sed -i 's/+luci-theme-bootstrap/+luci-theme-carbon/g' "$luci_light"
+grep -Fq '+luci-theme-carbon' "$luci_light"
+./scripts/feeds update -i luci
+./scripts/feeds install -a
 # The feed update refreshes an existing .config before feed packages are installed.
 cp "$config" .config
 make defconfig
