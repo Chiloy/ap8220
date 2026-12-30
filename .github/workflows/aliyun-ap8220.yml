@@ -9,7 +9,6 @@ on:
         default: true
   push:
     branches:
-      - main
       - experimental/ap8220-7.3
     paths:
       - .github/configs/aliyun-ap8220.config
@@ -63,8 +62,8 @@ jobs:
       - name: Check out ZWRT packages
         uses: actions/checkout@v4
         with:
-          repository: Chiloy/ZWRT
-          ref: 60ba9b47f144cb9e4e6ad41a83a199e7adb89a7e
+          repository: fxfall/ZWRT
+          ref: next
           path: zwrt-packages
           sparse-checkout: |
             package/fxfall/zmesh
@@ -101,6 +100,28 @@ jobs:
 
       - name: Configure AP8220
         run: .github/scripts/prepare-ap8220.sh openwrt zwrt-packages carbon "$GITHUB_REPOSITORY" "$AP8220_PROFILE"
+
+      - name: Record build sources and firmware revision
+        run: |
+          firmware_source=$(git -C openwrt rev-parse HEAD)
+          zwrt_source=$(git -C zwrt-packages rev-parse HEAD)
+          carbon_source=$(git -C carbon rev-parse HEAD)
+          revision=$(cd openwrt && ./scripts/getver.sh)
+          [[ $revision =~ ^r([0-9]+)(\+[0-9]+)?-[0-9a-f]+$ ]]
+          upstream_count=${BASH_REMATCH[1]}
+          build_number=$((GITHUB_RUN_ID * 100 + GITHUB_RUN_ATTEMPT))
+          [[ $GITHUB_RUN_ATTEMPT -lt 100 && $build_number -lt 9007199254740991 ]]
+          if [[ $AP8220_PROFILE == aliyun-ap8220-7.3 ]]; then
+            revision="r${upstream_count}+${build_number}-${GITHUB_SHA:0:12}"
+            printf '%s\n' "$revision" > openwrt/version
+          fi
+          {
+            printf 'AP8220 workflow %s\n' "$GITHUB_SHA"
+            printf 'Firmware source %s\n' "$firmware_source"
+            printf 'ZWRT next %s\n' "$zwrt_source"
+            printf 'Carbon %s\n' "$carbon_source"
+            printf 'Firmware revision %s\n' "$revision"
+          } | tee build-sources.txt >> "$GITHUB_STEP_SUMMARY"
 
       - name: Download sources and make firmware
         working-directory: openwrt
@@ -166,7 +187,8 @@ jobs:
           cp "$output/$image" "artifacts/$asset"
           cp "$output/$recovery" artifacts/aliyun_ap8220-initramfs.itb
           (cd artifacts && sha256sum "$asset" > "$asset.sha256")
-          cp "${manifest[0]}" "$output/profiles.json" artifacts/
+          grep -Fxq "Firmware revision $revision" build-sources.txt
+          cp "${manifest[0]}" "$output/profiles.json" build-sources.txt artifacts/
           for package in zmesh-agent zmesh-backhaul ip-full ip-bridge luci-app-zmesh luci-i18n-zmesh-zh-cn zmeshd zmeshd-ir zmesh-ctl fwupdate luci-app-fwupdate luci-i18n-fwupdate-zh-cn luci-theme-carbon luci-i18n-carbon-zh-cn; do
             mapfile -t matches < <(find openwrt/bin/packages -type f \( -name "$package-[0-9]*.apk" -o -name "${package}_*.ipk" \))
             if (( ${#matches[@]} != 1 )); then
@@ -184,7 +206,7 @@ jobs:
           retention-days: 30
 
   publish:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name == github.event.repository.default_branch
+    if: github.ref_name == 'experimental/ap8220-7.3' && (github.event_name == 'push' || inputs.publish)
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -192,7 +214,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: aliyun-ap8220-firmware
+          name: ${{ env.AP8220_PROFILE }}-firmware
           path: artifacts
 
       - name: Publish firmware with a verified release digest
@@ -211,9 +233,9 @@ jobs:
           tag="ap8220-$revision-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft \
-            --target "$GITHUB_SHA" --title "Aliyun AP8220 $revision" \
-            --notes "Aliyun AP8220 sysupgrade image with ZMesh Agent, fwupdate and Carbon." \
-            "$image" "$image.sha256"
+            --target "$GITHUB_SHA" --title "Aliyun AP8220 Linux 7.3.11 $revision" \
+            --notes-file build-sources.txt \
+            "$image" "$image.sha256" aliyun_ap8220-initramfs.itb build-sources.txt
           release_api=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json apiUrl -q .apiUrl)
           release_id=${release_api##*/}
           [[ $release_id =~ ^[0-9]+$ ]]
