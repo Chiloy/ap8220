@@ -1,0 +1,178 @@
+--- a/target/linux/qualcommax/dts/ipq8071-ap8220.dts
++++ b/target/linux/qualcommax/dts/ipq8071-ap8220.dts
+@@ -117,91 +117,8 @@
+ 		spi-max-frequency = <50000000>;
+ 
+ 		partitions {
+-			compatible = "fixed-partitions";
+-			#address-cells = <1>;
+-			#size-cells = <1>;
+-
+-			partition@0 {
+-				label = "0:sbl1";
+-				reg = <0x0 0x50000>;
+-				read-only;
+-			};
+-
+-			partition@50000 {
+-				label = "0:mibib";
+-				reg = <0x50000 0x10000>;
+-				read-only;
+-			};
+-
+-			partition@60000 {
+-				label = "0:qsee";
+-				reg = <0x60000 0x180000>;
+-				read-only;
+-			};
+-
+-			partition@1e0000 {
+-				label = "0:devcfg";
+-				reg = <0x1e0000 0x10000>;
+-				read-only;
+-			};
+-
+-			partition@1f0000 {
+-				label = "0:apdp";
+-				reg = <0x1f0000 0x10000>;
+-				read-only;
+-			};
+-
+-			partition@200000 {
+-				label = "0:rpm";
+-				reg = <0x200000 0x40000>;
+-				read-only;
+-			};
+-
+-			partition@240000 {
+-				label = "0:cdt";
+-				reg = <0x240000 0x10000>;
+-				read-only;
+-			};
+-
+-			partition@250000 {
+-				label = "0:appsblenv";
+-				reg = <0x250000 0x10000>;
+-			};
+-
+-			partition@260000 {
+-				label = "0:appsbl";
+-				reg = <0x260000 0xa0000>;
+-				read-only;
+-			};
+-
+-			partition@300000 {
+-				label = "0:art";
+-				reg = <0x300000 0x40000>;
+-				read-only;
+-			};
+-
+-			partition@340000 {
+-				label = "0:ethphyfw";
+-				reg = <0x340000 0x80000>;
+-				read-only;
+-			};
+-
+-			partition@3c0000 {
+-				label = "product_info";
+-				reg = <0x3c0000 0x10000>;
+-				read-only;
+-			};
+-
+-			partition@3d0000 {
+-				label = "mtdoops";
+-				reg = <0x3d0000 0x20000>;
+-			};
+-
+-			partition@3f0000 {
+-				label = "priv_data1";
+-				reg = <0x3f0000 0x10000>;
+-				read-only;
+-			};
++			compatible = "qcom,smem-part";
++			qcom,smem-flash-id = <0>;
+ 		};
+ 	};
+ };
+@@ -242,24 +159,8 @@
+ 		nand-bus-width = <8>;
+ 
+ 		partitions {
+-			compatible = "fixed-partitions";
+-			#address-cells = <1>;
+-			#size-cells = <1>;
+-
+-			partition@0 {
+-				label = "rootfs1";
+-				reg = <0x0000000 0x3000000>;
+-			};
+-
+-			partition@3000000 {
+-				label = "rootfs2";
+-				reg = <0x3000000 0x3000000>;
+-			};
+-
+-			partition@6000000 {
+-				label = "usrdata";
+-				reg = <0x6000000 0x2000000>;
+-			};
++			compatible = "qcom,smem-part";
++			qcom,smem-flash-id = <1>;
+ 		};
+ 	};
+ };
+--- a/target/linux/qualcommax/ipq807x/base-files/lib/upgrade/platform.sh
++++ b/target/linux/qualcommax/ipq807x/base-files/lib/upgrade/platform.sh
+@@ -146,8 +146,21 @@
+ 	fi
+ }
+ 
++ap8220_check_rootfs() {
++	local mtd
++	mtd="$(find_mtd_index rootfs)"
++	if [ -z "$mtd" ] || [ "$(cat "/sys/class/mtd/mtd$mtd/size")" != 134217728 ]; then
++		echo "AP8220 requires the 128 MiB rootfs MTD layout" >&2
++		return 1
++	fi
++}
++
+ platform_check_image() {
+-	return 0;
++	if [ "$(board_name)" = aliyun,ap8220 ]; then
++		ap8220_check_rootfs
++		return $?
++	fi
++	return 0
+ }
+ 
+ platform_pre_upgrade() {
+@@ -167,12 +180,8 @@
+ platform_do_upgrade() {
+ 	case "$(board_name)" in
+ 	aliyun,ap8220)
+-		active="$(fw_printenv -n active)"
+-		if [ "$active" -eq "1" ]; then
+-			CI_UBIPART="rootfs1"
+-		else
+-			CI_UBIPART="rootfs2"
+-		fi
++		ap8220_check_rootfs || return 1
++		CI_UBIPART="rootfs"
+ 		nand_do_upgrade "$1"
+ 		;;
+ 	arcadyan,aw1000|\
+--- a/target/linux/qualcommax/ipq807x/base-files/etc/hotplug.d/firmware/11-ath11k-caldata
++++ b/target/linux/qualcommax/ipq807x/base-files/etc/hotplug.d/firmware/11-ath11k-caldata
+@@ -10,11 +10,8 @@
+ "ath11k/IPQ8074/hw2.0/cal-ahb-c000000.wifi.bin")
+ 	case "$board" in
+ 	aliyun,ap8220)
++		# The stock ART data already works with this board's WLAN firmware.
+ 		caldata_extract "0:art" 0x1000 0x20000
+-		addr=$(mtd_get_mac_text product_info 0x4b)
+-		ath11k_patch_mac $addr 0
+-		ath11k_patch_mac $(macaddr_add $addr 8) 1
+-		ath11k_set_macflag
+ 		;;
+ 	arcadyan,aw1000|\
+ 	buffalo,wxr-5950ax12|\
