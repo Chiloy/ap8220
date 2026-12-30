@@ -41,6 +41,8 @@ if [[ $profile == aliyun-ap8220-7.3 ]]; then
     fi
     install -m644 "$project/patches/ap8220-7.3-smem.patch" \
         target/linux/generic/pending-7.3/403-mtd-parsers-qcomsmem-support-multiple-flash-devices.patch
+    install -m644 "$project/patches/ap8220-7.3-ath11k-peer.patch" \
+        package/kernel/mac80211/patches/ath11k/9933-wifi-ath11k-avoid-duplicate-peers-on-one-pdev.patch
 fi
 grep -Fq 'qcom,smem-flash-id = <1>;' "$board_dts"
 grep -Fxq 'CONFIG_MTD_QCOMSMEM_PARTS=y' "target/linux/qualcommax/config-$kernel"
