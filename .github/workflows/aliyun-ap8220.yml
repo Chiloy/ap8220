@@ -8,14 +8,21 @@ on:
         type: boolean
         default: true
   push:
+    branches:
+      - experimental/ap8220-7.3
     paths:
       - .github/configs/aliyun-ap8220.config
+      - .github/configs/aliyun-ap8220-7.3.config
       - .github/configs/aliyun-ap8220-excluded.txt
+      - .github/patches/ap8220-7.3-*.patch
       - .github/scripts/prepare-ap8220.sh
       - .github/workflows/aliyun-ap8220.yml
 
 permissions:
   contents: read
+
+env:
+  AP8220_PROFILE: ${{ github.ref_name == 'experimental/ap8220-7.3' && 'aliyun-ap8220-7.3' || 'aliyun-ap8220' }}
 
 concurrency:
   group: aliyun-ap8220-${{ github.ref }}
@@ -36,8 +43,8 @@ jobs:
       - name: Check out firmware source
         uses: actions/checkout@v4
         with:
-          repository: VIKINGYFY/immortalwrt
-          ref: b53e8d04d9ec6f6ce3f85029cf42e300c796aae0
+          repository: ${{ env.AP8220_PROFILE == 'aliyun-ap8220-7.3' && 'JuliusBairaktaris/openwrt-ppe-nss' || 'VIKINGYFY/immortalwrt' }}
+          ref: ${{ env.AP8220_PROFILE == 'aliyun-ap8220-7.3' && '964f56debc275ea993fd7b14f0f0824c5364915a' || 'b53e8d04d9ec6f6ce3f85029cf42e300c796aae0' }}
           path: openwrt
           fetch-depth: 0
           persist-credentials: false
@@ -46,13 +53,17 @@ jobs:
         working-directory: openwrt
         run: |
           git switch -c ap8220-build
-          git branch --set-upstream-to=origin/owrt
+          if [[ $AP8220_PROFILE == aliyun-ap8220-7.3 ]]; then
+            git branch --set-upstream-to=origin/ppe-nss
+          else
+            git branch --set-upstream-to=origin/owrt
+          fi
 
       - name: Check out ZWRT packages
         uses: actions/checkout@v4
         with:
-          repository: Chiloy/ZWRT
-          ref: 60ba9b47f144cb9e4e6ad41a83a199e7adb89a7e
+          repository: fxfall/ZWRT
+          ref: next
           path: zwrt-packages
           sparse-checkout: |
             package/fxfall/zmesh
@@ -66,7 +77,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: mrjoechen/luci-theme-carbon
-          ref: main
+          ref: ${{ env.AP8220_PROFILE == 'aliyun-ap8220-7.3' && 'a43fe4ded9e9ebe257fab3043d40625b48e67ed5' || 'main' }}
           path: carbon
           persist-credentials: false
 
@@ -84,11 +95,33 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: openwrt/dl
-          key: ap8220-viking-dl-${{ runner.os }}-${{ hashFiles('openwrt/feeds.conf.default', 'openwrt/target/linux/generic/kernel-*') }}
-          restore-keys: ap8220-viking-dl-${{ runner.os }}-
+          key: ap8220-dl-${{ env.AP8220_PROFILE }}-${{ runner.os }}-${{ hashFiles('openwrt/feeds.conf.default', 'openwrt/target/linux/generic/kernel-*') }}
+          restore-keys: ap8220-dl-${{ env.AP8220_PROFILE }}-${{ runner.os }}-
 
       - name: Configure AP8220
-        run: .github/scripts/prepare-ap8220.sh openwrt zwrt-packages carbon "$GITHUB_REPOSITORY"
+        run: .github/scripts/prepare-ap8220.sh openwrt zwrt-packages carbon "$GITHUB_REPOSITORY" "$AP8220_PROFILE"
+
+      - name: Record build sources and firmware revision
+        run: |
+          firmware_source=$(git -C openwrt rev-parse HEAD)
+          zwrt_source=$(git -C zwrt-packages rev-parse HEAD)
+          carbon_source=$(git -C carbon rev-parse HEAD)
+          revision=$(cd openwrt && ./scripts/getver.sh)
+          [[ $revision =~ ^r([0-9]+)(\+[0-9]+)?-[0-9a-f]+$ ]]
+          upstream_count=${BASH_REMATCH[1]}
+          build_number=$((GITHUB_RUN_ID * 100 + GITHUB_RUN_ATTEMPT))
+          [[ $GITHUB_RUN_ATTEMPT -lt 100 && $build_number -lt 9007199254740991 ]]
+          if [[ $AP8220_PROFILE == aliyun-ap8220-7.3 ]]; then
+            revision="r${upstream_count}+${build_number}-${GITHUB_SHA:0:12}"
+            printf '%s\n' "$revision" > openwrt/version
+          fi
+          {
+            printf 'AP8220 workflow %s\n' "$GITHUB_SHA"
+            printf 'Firmware source %s\n' "$firmware_source"
+            printf 'ZWRT next %s\n' "$zwrt_source"
+            printf 'Carbon %s\n' "$carbon_source"
+            printf 'Firmware revision %s\n' "$revision"
+          } | tee build-sources.txt >> "$GITHUB_STEP_SUMMARY"
 
       - name: Download sources and make firmware
         working-directory: openwrt
@@ -123,6 +156,12 @@ jobs:
             nand=/soc@0/nand-controller@79b0000/nand@0/partitions
             [[ $(fdtget ap8220.dtb "$nand" compatible) == qcom,smem-part ]]
             [[ $(fdtget -t x ap8220.dtb "$nand" qcom,smem-flash-id) == 1 ]]
+            if [[ $AP8220_PROFILE == aliyun-ap8220-7.3 ]]; then
+              [[ $(fdtget "$fit" /images/kernel-1 description) == *Linux-7.3.11 ]]
+              nor=/soc@0/spi@78b5000/flash@0/partitions
+              [[ $(fdtget ap8220.dtb "$nor" compatible) == qcom,smem-part ]]
+              [[ $(fdtget -t x ap8220.dtb "$nor" qcom,smem-flash-id) == 0 ]]
+            fi
             [[ $(fdtget ap8220.dtb /chosen bootargs-append) == ' root=/dev/ubiblock0_1' ]]
           done
           manifest=( "$output/"*aliyun_ap8220.manifest )
@@ -134,7 +173,7 @@ jobs:
               printf 'Firmware is missing %s\n' "$package" >&2
               exit 1
             }
-          done < <(sed -n '/^CONFIG_PACKAGE_MAC80211_MESH=/d; s/^CONFIG_PACKAGE_\(.*\)=y$/\1/p' .github/configs/aliyun-ap8220.config)
+          done < <(sed -n '/^CONFIG_PACKAGE_MAC80211_MESH=/d; s/^CONFIG_PACKAGE_\(.*\)=y$/\1/p' ".github/configs/$AP8220_PROFILE.config")
           if grep '^luci-theme-' installed.txt | grep -vx luci-theme-carbon; then
             exit 1
           fi
@@ -148,7 +187,8 @@ jobs:
           cp "$output/$image" "artifacts/$asset"
           cp "$output/$recovery" artifacts/aliyun_ap8220-initramfs.itb
           (cd artifacts && sha256sum "$asset" > "$asset.sha256")
-          cp "${manifest[0]}" "$output/profiles.json" artifacts/
+          grep -Fxq "Firmware revision $revision" build-sources.txt
+          cp "${manifest[0]}" "$output/profiles.json" build-sources.txt artifacts/
           for package in zmesh-agent zmesh-backhaul ip-full ip-bridge luci-app-zmesh luci-i18n-zmesh-zh-cn zmeshd zmeshd-ir zmesh-ctl fwupdate luci-app-fwupdate luci-i18n-fwupdate-zh-cn luci-theme-carbon luci-i18n-carbon-zh-cn; do
             mapfile -t matches < <(find openwrt/bin/packages -type f \( -name "$package-[0-9]*.apk" -o -name "${package}_*.ipk" \))
             if (( ${#matches[@]} != 1 )); then
@@ -160,13 +200,13 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: aliyun-ap8220-firmware
+          name: ${{ env.AP8220_PROFILE }}-firmware
           path: artifacts/
           if-no-files-found: error
           retention-days: 30
 
   publish:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name == github.event.repository.default_branch
+    if: github.ref_name == 'experimental/ap8220-7.3' && (github.event_name == 'push' || inputs.publish)
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -174,7 +214,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: aliyun-ap8220-firmware
+          name: ${{ env.AP8220_PROFILE }}-firmware
           path: artifacts
 
       - name: Publish firmware with a verified release digest
@@ -193,9 +233,9 @@ jobs:
           tag="ap8220-$revision-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft \
-            --target "$GITHUB_SHA" --title "Aliyun AP8220 $revision" \
-            --notes "Aliyun AP8220 sysupgrade image with ZMesh Agent, fwupdate and Carbon." \
-            "$image" "$image.sha256"
+            --target "$GITHUB_SHA" --title "Aliyun AP8220 Linux 7.3.11 $revision" \
+            --notes-file build-sources.txt \
+            "$image" "$image.sha256" aliyun_ap8220-initramfs.itb build-sources.txt
           release_api=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json apiUrl -q .apiUrl)
           release_id=${release_api##*/}
           [[ $release_id =~ ^[0-9]+$ ]]
