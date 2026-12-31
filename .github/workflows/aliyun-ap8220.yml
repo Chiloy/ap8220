@@ -58,12 +58,13 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: fxfall/ZWRT
-          ref: next
+          ref: 8c7d5d7d8e35ba95b1d488324064ae93f624ff80
           path: zwrt-packages
           sparse-checkout: |
             package/fxfall/zmesh
             package/fxfall/zmesh-agent
             package/fxfall/zmesh-backhaul
+            package/fxfall/zmesh-prplmesh
             package/utils/fwupdate
             package/utils/luci-app-fwupdate
           persist-credentials: false
@@ -111,7 +112,7 @@ jobs:
           {
             printf 'AP8220 workflow %s\n' "$GITHUB_SHA"
             printf 'Firmware source %s\n' "$firmware_source"
-            printf 'ZWRT next %s\n' "$zwrt_source"
+            printf 'ZWRT %s\n' "$zwrt_source"
             printf 'Carbon %s\n' "$carbon_source"
             printf 'Firmware revision %s\n' "$revision"
           } | tee build-sources.txt >> "$GITHUB_STEP_SUMMARY"
@@ -180,7 +181,7 @@ jobs:
           (cd artifacts && sha256sum "$asset" > "$asset.sha256")
           grep -Fxq "Firmware revision $revision" build-sources.txt
           cp "${manifest[0]}" "$output/profiles.json" build-sources.txt artifacts/
-          for package in zmesh-agent zmesh-backhaul ip-full ip-bridge luci-app-zmesh luci-i18n-zmesh-zh-cn zmeshd zmeshd-ir zmesh-ctl fwupdate luci-app-fwupdate luci-i18n-fwupdate-zh-cn luci-theme-carbon luci-i18n-carbon-zh-cn; do
+          for package in zmesh-agent zmesh-backhaul prplmesh prplmesh-helper ip-full ip-bridge luci-app-zmesh luci-i18n-zmesh-zh-cn zmeshd zmeshd-ir zmesh-ctl fwupdate luci-app-fwupdate luci-i18n-fwupdate-zh-cn luci-theme-carbon luci-i18n-carbon-zh-cn; do
             mapfile -t matches < <(find openwrt/bin/packages -type f \( -name "$package-[0-9]*.apk" -o -name "${package}_*.ipk" \))
             if (( ${#matches[@]} != 1 )); then
               printf 'Expected one build of %s, found %s\n' "$package" "${#matches[@]}" >&2
