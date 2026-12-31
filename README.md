@@ -5,7 +5,6 @@
 ## 功能和分区
 
 - 固件包含来自 ZWRT 上游的 ZMesh Agent、ZMesh LuCI 管理页、`fwupdate` 和 `luci-app-fwupdate`。ZMesh 默认采用 Agent 和有线回程，随固件提供 `zmesh-backhaul` 以支持 802.11s 无线回程。
-- 固件内置 EasyMesh R2 的 `prplmesh` 和 `prplmesh-helper`。prplMesh 和开机自动接管默认关闭。AP8220 继续由 ZMesh 管理无线，需要改用标准 EasyMesh 时可手动切换。
 - 唯一 LuCI 主题是 Carbon。固件排除了 HomeProxy、NATMap、UPnP IGD/PCP、SMB 网络共享、超级网络唤醒和 Gecoos AC。
 - 固件沿用 Julius 的 EDMA/PPE 和 ath11k/NSS 驱动，默认打开软件及硬件流量卸载。NSS 默认选择支持 802.11s 的 11.4 固件。在 AP8220 上，固件从 `0:art` 的 `0x1000` 偏移读取 128 KiB 原始无线校准数据。实机已验证双频 AP 可启动。NSS 11.4 和 12.5 都曾在设备运行中崩溃。固件加入 ath11k 的同一 PHY 重复客户端保护，仍需实机验证加速稳定性和 802.11s 回程。当前如需优先恢复无线，可在 `/etc/config/nss-wifi` 将 `offload` 设为 `0` 后重启，PPE 配置独立。
 - 固件保留 Julius 的其他板级配置，并移植 VIKINGYFY 的 SMEM 分区解析。SPI NOR 使用 Flash ID 0，NAND 使用 Flash ID 1。当前设备的 U‑Boot 传入 `ubi.mtd=rootfs`，系统升级脚本只接受 128 MiB 的 `rootfs`。旧的 split NAND 镜像只提供 `rootfs1` 和 `rootfs2`，刷到这台设备会遇到根分区挂载错误。
@@ -23,4 +22,4 @@ bootm
 
 进系统后执行 `cat /proc/mtd`。预期有一个 `08000000` 大小、名称为 `rootfs` 的 MTD 分区。随后检查两个网口、2.4 GHz 和 5 GHz Wi‑Fi、ZMesh 回程，并用实际流量确认 PPE 和 NSS 卸载计数有变化。刷机前保存旧固件和配置，使用同一次构建的 `sysupgrade.bin`，先执行 `sysupgrade -T` 检查镜像。跨底座测试建议从干净配置启动，`sysupgrade -n` 会丢弃旧配置。
 
-构建从 [ZWRT 上游提交 `8c7d5d7`](https://github.com/fxfall/ZWRT/tree/8c7d5d7d8e35ba95b1d488324064ae93f624ff80) 获取 ZMesh、prplMesh 和 fwupdate。该提交包含已在 AP8220 上验证的 AC 管理 SSID 同步修复，产物里的 `build-sources.txt` 记录各源码提交。固件通过镜像检查后发布到本仓库的 Releases，fwupdate 可按版本号和摘要检测更新。开启自动检查可在 LuCI 的固件更新设置中配置。
+每次构建从 [ZWRT 上游 `master`](https://github.com/fxfall/ZWRT/tree/master) 获取 ZMesh 和 fwupdate，产物里的 `build-sources.txt` 记录各源码提交。固件通过镜像检查后发布到本仓库的 Releases，fwupdate 可按版本号和摘要检测更新。开启自动检查可在 LuCI 的固件更新设置中配置。

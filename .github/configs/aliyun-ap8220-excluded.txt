@@ -1,1 +1,2 @@
 ^(luci-(app|i18n)-(homeproxy|natmapt?|upnp|samba4?|ksmbd|wol|wolultra|wolplus|timewol|gecoosac)(-|$)|homeproxy$|sing-box($|-)|natmapt?($|-)|miniupnpd($|-)|autosamba$|samba4-server$|ksmbd-server$|kmod-fs-ksmbd$|wsdd2?$|etherwake$|wakeonlan$|gecoosac($|-))
+^prplmesh($|-)

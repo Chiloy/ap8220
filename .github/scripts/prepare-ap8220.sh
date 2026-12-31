@@ -13,7 +13,7 @@ release_repo=${4:?GitHub release repository required}
 # Capture the package trees before replacing any pre-existing copies.
 packages=$(mktemp -d)
 trap 'rm -rf "$packages"' EXIT
-zwrt_packages=(fxfall/zmesh fxfall/zmesh-agent fxfall/zmesh-backhaul fxfall/zmesh-prplmesh utils/fwupdate utils/luci-app-fwupdate)
+zwrt_packages=(fxfall/zmesh fxfall/zmesh-agent fxfall/zmesh-backhaul utils/fwupdate utils/luci-app-fwupdate)
 for package in "${zwrt_packages[@]}"; do
     test -d "$zwrt/package/$package"
     mkdir -p "$packages/${package%/*}"
@@ -55,7 +55,6 @@ grep -Eq "^[[:space:]]*option role 'agent'$" "$agent_config"
 # The board uses the generic OpenWrt backend. ZTE FTTR adoption is opt-in.
 sed -i "/^[[:space:]]*option fttr_auto_enroll /a\\\toption auto_adopt_fttr '0'" "$agent_config"
 grep -Eq "^[[:space:]]*option auto_adopt_fttr '0'$" "$agent_config"
-grep -Eq "^[[:space:]]*option enabled '0'$" package/fxfall/zmesh-prplmesh/prplmesh/files/prplmesh.config
 
 # NSS 12.5 rejects 802.11s interfaces. Keep offload using the upstream 11.4 line.
 sed -i "s/option firmware '12.5'/option firmware '11.4'/" "$nss_config"
@@ -122,8 +121,6 @@ while IFS= read -r setting; do
         exit 1
     fi
 done < "$config"
-
-grep -Fxq '# CONFIG_PRPLMESH_HELPER_AUTO_ADOPT_ON_BOOT is not set' .config
 
 if grep -E '^CONFIG_PACKAGE_luci-theme-[^=]+=[ym]$' .config | grep -vx 'CONFIG_PACKAGE_luci-theme-carbon=y'; then
     printf 'Unexpected LuCI theme selected\n' >&2
