@@ -1,0 +1,74 @@
+--- a/src/daemon/zmeshd_local_hapd.c
++++ b/src/daemon/zmeshd_local_hapd.c
+@@ -984,6 +984,35 @@
+ 	return ZMESH_OK;
+ }
+ 
++bool zmeshd_local_hapd_sta_authorized(struct zmeshd_local_hapd *lh,
++                                     const char *ifname, const uint8_t sta_mac[6])
++{
++	char mac[18], cmd[sizeof("STA ") + sizeof(mac)];
++
++	zmesh_format_mac(sta_mac, mac);
++	(void)snprintf(cmd, sizeof(cmd), "STA %s", mac);
++	for (size_t i = 0; i < ZMESHD_LOCAL_MAX_VAPS; ++i) {
++		struct zmeshd_hapd_vap *vap = &lh->vaps[i];
++		const char *flags, *assoc, *auth;
++		size_t len;
++
++		if (!vap->active || strcmp(vap->ifname, ifname) != 0)
++			continue;
++		if (hapd_cmd_request(lh, vap, cmd, lh->rx_buf, sizeof(lh->rx_buf)) <= 0)
++			return false;
++		flags = strstr(lh->rx_buf, "\nflags=");
++		if (!flags)
++			return false;
++		flags += sizeof("\nflags=") - 1;
++		len = strcspn(flags, "\n");
++		assoc = strstr(flags, "[ASSOC]");
++		auth = strstr(flags, "[AUTHORIZED]");
++		return assoc && auth && (size_t)(assoc - flags) < len &&
++		       (size_t)(auth - flags) < len;
++	}
++	return false;
++}
++
+ ZMESH_NOINLINE
+ zmesh_err_t zmeshd_local_hapd_del_client(struct zmeshd_local_hapd *lh,
+ 					 const char *opt_ifname,
+--- a/src/daemon/zmeshd_local_hapd.h
++++ b/src/daemon/zmeshd_local_hapd.h
+@@ -134,6 +134,8 @@
+ 					 const char *ssid, uint8_t *token_out);
+ 
++bool zmeshd_local_hapd_sta_authorized(struct zmeshd_local_hapd *lh,
++                                     const char *ifname, const uint8_t sta_mac[6]);
+ /* Evict a ghost/roamed STA from local hostapd VAP(s) and local client cache */
+ zmesh_err_t zmeshd_local_hapd_del_client(struct zmeshd_local_hapd *lh,
+ 					 const char *opt_ifname,
+ 					 const uint8_t opt_bssid[6],
+--- a/src/daemon/zmeshd_roam_ctrl.c
++++ b/src/daemon/zmeshd_roam_ctrl.c
+@@ -789,6 +789,22 @@
+ 	(void)new_ifindex;
+ 	if (!st || !sta_mac)
+ 		return;
++	if (old_ifname && old_ifname[0] && new_ifname && new_ifname[0]) {
++		bool new_is_local_vap = false;
++
++		for (size_t i = 0; i < ZMESHD_LOCAL_MAX_VAPS; ++i) {
++			if (st->local_hapd.vaps[i].active &&
++			    strcmp(st->local_hapd.vaps[i].ifname, new_ifname) == 0) {
++				new_is_local_vap = true;
++				break;
++			}
++		}
++		/* Reflected multicast can move the FDB entry to a wired port
++		 * while the original wireless association is still active. */
++		if (!new_is_local_vap &&
++		    zmeshd_local_hapd_sta_authorized(&st->local_hapd, old_ifname, sta_mac))
++			return;
++	}
+ 	zmesh_format_mac(sta_mac, sta_s);
+ 	st->roam_events++;
+ 	(void)snprintf(st->last_roam_mac, sizeof(st->last_roam_mac), "%.17s", sta_s);

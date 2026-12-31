@@ -43,6 +43,12 @@ for package in "${zwrt_packages[@]}" utils/luci-theme-carbon; do
     mv "$packages/$package" "package/$package"
 done
 
+zmesh_source=package/fxfall/zmesh/zmesh
+zmesh_patch="$project/patches/ap8220-7.3-zmesh-fdb-roam.patch"
+if ! git apply --directory="$zmesh_source" --reverse --check "$zmesh_patch" 2>/dev/null; then
+    git apply --directory="$zmesh_source" "$zmesh_patch"
+fi
+
 sed -i -E "s@^([[:space:]]*option repo )'[^']*'\$@\\1'$release_repo'@" package/utils/fwupdate/files/fwupdate.config
 sed -i -E "s@^const DEFAULT_REPO = '[^']*';\$@const DEFAULT_REPO = '$release_repo';@" package/utils/fwupdate/files/fwupdate.uc
 grep -Fq "option repo '$release_repo'" package/utils/fwupdate/files/fwupdate.config
